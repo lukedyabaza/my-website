@@ -1,4 +1,3 @@
-# my-website
 import yfinance as yf
 import pandas as pd
 
@@ -22,35 +21,61 @@ def get_zones(data):
 
     return support, resistance, current_price
 
-# ---------------- SIGNAL ----------------
+# ---------------- LIQUIDITY + BOS ----------------
+def check_liquidity_bos(data):
+    last_candles = data.tail(3)
+
+    prev_low = data['Low'].iloc[-4]
+    prev_high = data['High'].iloc[-4]
+
+    current_low = last_candles['Low'].iloc[-1]
+    current_high = last_candles['High'].iloc[-1]
+    current_close = last_candles['Close'].iloc[-1]
+    prev_close = last_candles['Close'].iloc[-2]
+
+    # BUY: sweep low then push up
+    liquidity_sweep_buy = current_low < prev_low
+    bos_buy = current_close > prev_close
+
+    # SELL: sweep high then drop
+    liquidity_sweep_sell = current_high > prev_high
+    bos_sell = current_close < prev_close
+
+    return liquidity_sweep_buy, bos_buy, liquidity_sweep_sell, bos_sell
+
+# ---------------- FINAL SIGNAL ----------------
 def get_signal():
     data = yf.download("BTC-USD", interval="5m", period="1d")
 
     trend = get_trend(data)
     support, resistance, price = get_zones(data)
 
-    # Check if price is near zones
     near_support = abs(price - support) / price < 0.002
     near_resistance = abs(price - resistance) / price < 0.002
 
-    if trend == "BULLISH" and near_support:
+    sweep_buy, bos_buy, sweep_sell, bos_sell = check_liquidity_bos(data)
+
+    # BUY ENTRY
+    if trend == "BULLISH" and near_support and sweep_buy and bos_buy:
         return {
-            "trend": trend,
-            "zone": "SUPPORT",
-            "message": "Wait for BUY confirmation"
+            "signal": "BUY",
+            "entry": price,
+            "tp": price * 1.02,
+            "sl": price * 0.99
         }
 
-    elif trend == "BEARISH" and near_resistance:
+    # SELL ENTRY
+    elif trend == "BEARISH" and near_resistance and sweep_sell and bos_sell:
         return {
-            "trend": trend,
-            "zone": "RESISTANCE",
-            "message": "Wait for SELL confirmation"
+            "signal": "SELL",
+            "entry": price,
+            "tp": price * 0.98,
+            "sl": price * 1.01
         }
 
+    # WAIT
     else:
         return {
-            "trend": trend,
-            "zone": "NONE",
-            "message": "WAIT - Not at key level"
+            "signal": "WAIT",
+            "message": "No confirmation yet"
         }
-        near_support = abs(price - support) / price < 0.002
